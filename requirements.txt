@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+groq
+openai
+httpx
+flask
+python-dotenv

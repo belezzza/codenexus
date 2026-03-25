@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CodeNexus AI - Kod Duzeltme Platformu</title>
+    <meta name="description" content="AI destekli otomatik kod analizi ve duzeltme platformu">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<!-- Header -->
+<header class="header">
+    <div class="logo">
+        <div class="logo-icon">&#x2699;</div>
+        <div>
+            <h1>CodeNexus AI</h1>
+            <span>Kod Duzeltme Platformu</span>
+        </div>
+    </div>
+    <div class="provider-status" id="providerStatus">
+        {% for name, info in providers.providers.items() %}
+        <div class="provider-badge {{ 'online' if info.available else 'offline' }}">
+            <span class="dot"></span>
+            <span>{{ name | capitalize }}</span>
+            {% if info.latency_ms %}
+            <span class="latency">{{ "%.0f"|format(info.latency_ms) }}ms</span>
+            {% else %}
+            <span class="latency">--</span>
+            {% endif %}
+        </div>
+        {% endfor %}
+    </div>
+</header>
+
+<!-- Main Content -->
+<main class="main">
+
+    <!-- Input Panel -->
+    <section class="input-panel">
+        <div class="input-header">
+            <h2>&#128196; Kodu Yapistir</h2>
+            <select class="lang-select" id="langSelect">
+                <option value="python">Python</option>
+                <option value="javascript">JavaScript</option>
+                <option value="java">Java</option>
+                <option value="csharp">C#</option>
+                <option value="cpp">C++</option>
+                <option value="go">Go</option>
+                <option value="rust">Rust</option>
+                <option value="php">PHP</option>
+            </select>
+        </div>
+
+        <!-- Dosya Yolu Girisi -->
+        <div class="file-path-row">
+            <span class="file-path-label">&#128193; Dosya Yolu (istege bagli):</span>
+            <input type="text" class="file-path-input" id="filePathInput"
+                   placeholder="ornek.py veya src/utils.py (bos birakirsaniz sadece analiz yapilir)">
+        </div>
+
+        <!-- Opsiyonel Hata Bilgileri -->
+        <div class="optional-hints-row">
+            <div class="hint-group">
+                <span class="file-path-label">&#128269; Hata Satiri (Opsiyonel):</span>
+                <input type="number" class="file-path-input hint-input" id="errorLineInput" placeholder="Orn: 42">
+            </div>
+            <div class="hint-group">
+                <span class="file-path-label">&#128161; Hata Aciklamasi (Opsiyonel):</span>
+                <input type="text" class="file-path-input hint-input" id="errorHintInput" placeholder="Orn: returns None instead of list">
+            </div>
+        </div>
+
+        <textarea
+            class="code-textarea"
+            id="codeInput"
+            placeholder="Hatali kodunuzu buraya yapistirin...
+
+Ornek:
+def topla(a, b):
+    return a * b    # Hata: carpma yerine toplama olmali"
+            spellcheck="false"
+        ></textarea>
+        <div class="action-bar" style="display: flex; justify-content: space-between; align-items: center;">
+            <span class="char-count" id="charCount">0 karakter</span>
+            <div style="display: flex; gap: 10px;">
+                <button class="btn btn-secondary" id="restructureBtn" onclick="restructureCode()">
+                    <span class="spinner" id="spinnerRestructure"></span>
+                    <span>&#9851; Kodu Yeniden Yapilandir</span>
+                </button>
+                <button class="btn btn-primary" id="analyzeBtn" onclick="analyzeCode()">
+                    <span class="spinner" id="spinner"></span>
+                    <span id="btnText">&#9889; AI ile Analiz Et</span>
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- Error Card -->
+    <div class="error-card" id="errorCard">
+        <h3>&#10060; Hata</h3>
+        <p id="errorMessage"></p>
+    </div>
+
+    <!-- Results Panel -->
+    <section class="results-panel" id="resultsPanel">
+
+        <!-- Meta Bar -->
+        <div class="meta-bar" id="metaBar">
+            <div class="meta-item">
+                <span class="label">Provider:</span>
+                <span class="value success" id="metaProvider">-</span>
+            </div>
+            <div class="meta-item">
+                <span class="label">Model:</span>
+                <span class="value" id="metaModel">-</span>
+            </div>
+            <div class="meta-item">
+                <span class="label">Sure:</span>
+                <span class="value" id="metaTime">-</span>
+            </div>
+            <div class="meta-item">
+                <span class="label">Hata Satiri:</span>
+                <span class="value" style="color: var(--error);" id="metaLine">-</span>
+            </div>
+        </div>
+
+        <!-- Diff View -->
+        <div class="diff-container">
+            <div class="diff-header">
+                <h3>&#128269; Orijinal vs Duzeltilmis</h3>
+            </div>
+            <div class="diff-columns">
+                <div class="diff-col">
+                    <div class="diff-col-header original">&#10060; Orijinal Kod</div>
+                    <div class="code-block" id="originalCode"></div>
+                </div>
+                <div class="diff-col">
+                    <div class="diff-col-header fixed" style="display: flex; justify-content: space-between; align-items: center;">
+                        <span>&#9989; Duzeltilmis Kod</span>
+                        <button class="btn btn-primary" style="padding: 4px 10px; font-size: 11px;" onclick="copyFixedCode()" id="copyBtn">&#128203; Kopyala</button>
+                    </div>
+                    <div class="code-block" id="fixedCode"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Explanation -->
+        <div class="explanation-card">
+            <h3>&#128161; Aciklama</h3>
+            <p id="explanation">-</p>
+        </div>
+
+        <!-- Apply Actions -->
+        <div class="apply-panel" id="applyPanel" style="display:none;">
+            <div class="apply-header">
+                <h3>&#128295; Duzeltmeyi Uygula</h3>
+                <span class="apply-file" id="applyFileName"></span>
+            </div>
+            <div class="apply-buttons">
+                <button class="btn btn-apply-overwrite" id="btnOverwrite" onclick="applyOverwrite()">
+                    <span class="spinner" id="spinnerOverwrite"></span>
+                    &#128260; Orijinali Degistir
+                </button>
+                <button class="btn btn-apply-new" id="btnSaveNew" onclick="saveAsNew()">
+                    <span class="spinner" id="spinnerSaveNew"></span>
+                    &#128195; Yeni Dosya Olustur
+                </button>
+            </div>
+            <p class="apply-hint">"Orijinali Degistir" secenegi otomatik olarak .bak yedegi olusturur.</p>
+        </div>
+
+        <!-- Apply Result -->
+        <div class="apply-result" id="applyResult" style="display:none;">
+            <div class="apply-result-icon" id="applyResultIcon"></div>
+            <div class="apply-result-body">
+                <h3 id="applyResultTitle"></h3>
+                <p id="applyResultMessage"></p>
+                <p class="apply-backup-info" id="applyBackupInfo" style="display:none;"></p>
+            </div>
+            <button class="btn btn-rollback" id="btnRollback" onclick="rollbackFile()" style="display:none;">
+                &#x21A9; Geri Yukle (.bak)
+            </button>
+        </div>
+
+    </section>
+
+</main>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+// -- Global State -------------------------------------------
+let lastFixData = null;   // Son analiz sonucu
+let lastBackupPath = null; // Son yedek dosya yolu
+
+const codeInput = document.getElementById('codeInput');
+const charCount = document.getElementById('charCount');
+
+codeInput.addEventListener('input', () => {
+    charCount.textContent = codeInput.value.length + ' karakter';
+});
+
+// tab destegi
+codeInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab') {
+        e.preventDefault();
+        const start = codeInput.selectionStart;
+        const end = codeInput.selectionEnd;
+        codeInput.value = codeInput.value.substring(0, start) + '    ' + codeInput.value.substring(end);
+        codeInput.selectionStart = codeInput.selectionEnd = start + 4;
+    }
+});
+
+
+// -- Analyze Code -------------------------------------------
+async function analyzeCode() {
+    const code = codeInput.value.trim();
+    if (!code) { showToast('Lutfen kod girin', 'error'); return; }
+
+    const btn = document.getElementById('analyzeBtn');
+    const spinner = document.getElementById('spinner');
+    const btnText = document.getElementById('btnText');
+    const resultsPanel = document.getElementById('resultsPanel');
+    const errorCard = document.getElementById('errorCard');
+
+    btn.disabled = true;
+    spinner.style.display = 'block';
+    btnText.textContent = 'Analiz ediliyor...';
+    resultsPanel.classList.remove('visible');
+    errorCard.classList.remove('visible');
+    hideApplyResult();
+
+    try {
+        const language = document.getElementById('langSelect').value;
+        const errorLine = document.getElementById('errorLineInput').value.trim();
+        const errorHint = document.getElementById('errorHintInput').value.trim();
+
+        const payload = { code, language };
+        if (errorLine) payload.error_line = parseInt(errorLine);
+        if (errorHint) payload.error_hint = errorHint;
+
+        const response = await fetch('/web-analyze', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+        const data = await response.json();
+
+        if (data.success && data.fix) {
+            lastFixData = data;
+            document.getElementById('metaProvider').textContent = data.provider;
+            document.getElementById('metaModel').textContent = data.model;
+            document.getElementById('metaTime').textContent = data.response_time_ms + 'ms';
+            document.getElementById('metaLine').textContent = 'Satir ' + data.fix.hata_satir;
+            document.getElementById('metaLine').parentElement.style.display = 'flex';
+            renderDiff(data.original_code, data.fixed_code, data.fix.hata_satir);
+            document.getElementById('explanation').textContent = data.fix.aciklama;
+            document.getElementById('explanation').parentElement.style.display = 'block';
+            resultsPanel.classList.add('visible');
+            showApplyPanel();
+            showToast('Analiz tamamlandi - ' + data.provider + ' (' + data.response_time_ms + 'ms)', 'success');
+        } else {
+            document.getElementById('errorMessage').textContent = data.error || 'Bilinmeyen hata';
+            errorCard.classList.add('visible');
+            showToast('Analiz basarisiz', 'error');
+        }
+    } catch (err) {
+        document.getElementById('errorMessage').textContent = 'Sunucuya baglanilamadi: ' + err.message;
+        document.getElementById('errorCard').classList.add('visible');
+        showToast('Baglanti hatasi', 'error');
+    } finally {
+        btn.disabled = false;
+        spinner.style.display = 'none';
+        btnText.innerHTML = '&#9889; AI ile Analiz Et';
+    }
+}
+
+
+// -- Restructure Code ---------------------------------------
+async function restructureCode() {
+    const code = codeInput.value.trim();
+    if (!code) { showToast('Lutfen kod girin', 'error'); return; }
+
+    const btn = document.getElementById('restructureBtn');
+    const spinner = document.getElementById('spinnerRestructure');
+    const analyzeBtn = document.getElementById('analyzeBtn');
+    const resultsPanel = document.getElementById('resultsPanel');
+    const errorCard = document.getElementById('errorCard');
+
+    btn.disabled = true;
+    analyzeBtn.disabled = true;
+    spinner.style.display = 'block';
+    resultsPanel.classList.remove('visible');
+    errorCard.classList.remove('visible');
+    hideApplyResult();
+
+    try {
+        const language = document.getElementById('langSelect').value;
+        const response = await fetch('/web-restructure', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code, language }),
+        });
+        const data = await response.json();
+
+        if (data.success) {
+            lastFixData = data; // Yeniden kullanabilmek icin ayni degiskene atiyoruz
+            lastFixData.fixed_code = data.restructured_code; // Sadelik icin
+            lastFixData.fix = { 
+                hata_satir: -1, 
+                orijinal_kod: "", 
+                duzeltilmis_kod: "" 
+            }; 
+
+            document.getElementById('metaProvider').textContent = data.provider;
+            document.getElementById('metaModel').textContent = data.model;
+            document.getElementById('metaTime').textContent = data.response_time_ms + 'ms';
+            document.getElementById('metaLine').parentElement.style.display = 'none'; // satir gosterme
+            document.getElementById('explanation').parentElement.style.display = 'none'; // aciklama yok
+
+            renderDiff(data.original_code, data.restructured_code, -1);
+            
+            resultsPanel.classList.add('visible');
+            showApplyPanel();
+            showToast('Yeniden yapilandirma tamamlandi', 'success');
+        } else {
+            document.getElementById('errorMessage').textContent = data.error || 'Bilinmeyen hata';
+            errorCard.classList.add('visible');
+            showToast('Islem basarisiz', 'error');
+        }
+    } catch (err) {
+        document.getElementById('errorMessage').textContent = 'Sunucuya baglanilamadi: ' + err.message;
+        document.getElementById('errorCard').classList.add('visible');
+        showToast('Baglanti hatasi', 'error');
+    } finally {
+        btn.disabled = false;
+        analyzeBtn.disabled = false;
+        spinner.style.display = 'none';
+    }
+}
+
+
+// -- Show Apply Panel ----------------------------------------
+function showApplyPanel() {
+    const filePath = document.getElementById('filePathInput').value.trim();
+    const panel = document.getElementById('applyPanel');
+    if (filePath) {
+        document.getElementById('applyFileName').textContent = filePath;
+        panel.style.display = 'block';
+    } else {
+        panel.style.display = 'none';
+    }
+}
+
+
+// -- Apply: Overwrite Original --------------------------------
+async function applyOverwrite() {
+    const filePath = document.getElementById('filePathInput').value.trim();
+    if (!filePath || !lastFixData) return;
+
+    const btn = document.getElementById('btnOverwrite');
+    const spin = document.getElementById('spinnerOverwrite');
+    btn.disabled = true;
+    spin.style.display = 'inline-block';
+
+    try {
+        const response = await fetch('/web-apply', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                file_path: filePath,
+                line_number: lastFixData.fix.hata_satir,
+                original_line: lastFixData.fix.orijinal_kod,
+                fixed_line: lastFixData.fix.duzeltilmis_kod,
+            }),
+        });
+        const data = await response.json();
+        lastBackupPath = data.backup_path;
+        showApplyResultUI(data.success, data.message, data.backup_path, filePath);
+    } catch (err) {
+        showApplyResultUI(false, 'Sunucu hatasi: ' + err.message, null, filePath);
+    } finally {
+        btn.disabled = false;
+        spin.style.display = 'none';
+    }
+}
+
+
+// -- Apply: Save as New File ----------------------------------
+async function saveAsNew() {
+    const filePath = document.getElementById('filePathInput').value.trim();
+    if (!filePath || !lastFixData) return;
+
+    const btn = document.getElementById('btnSaveNew');
+    const spin = document.getElementById('spinnerSaveNew');
+    btn.disabled = true;
+    spin.style.display = 'inline-block';
+
+    try {
+        const response = await fetch('/web-save-new', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                file_path: filePath,
+                fixed_code: lastFixData.fixed_code,
+            }),
+        });
+        const data = await response.json();
+        showApplyResultUI(data.success, data.message, null, data.new_path || filePath);
+    } catch (err) {
+        showApplyResultUI(false, 'Sunucu hatasi: ' + err.message, null, filePath);
+    } finally {
+        btn.disabled = false;
+        spin.style.display = 'none';
+    }
+}
+
+
+// -- Rollback from .bak ---------------------------------------
+async function rollbackFile() {
+    const filePath = document.getElementById('filePathInput').value.trim();
+    if (!filePath) return;
+
+    try {
+        const response = await fetch('/web-restore', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ file_path: filePath }),
+        });
+        const data = await response.json();
+        if (data.success) {
+            showToast('Dosya basariyla geri yuklendi', 'success');
+            hideApplyResult();
+        } else {
+            showToast('Geri yukleme hatasi: ' + data.message, 'error');
+        }
+    } catch (err) {
+        showToast('Sunucu hatasi: ' + err.message, 'error');
+    }
+}
+
+
+// -- Apply Result UI ------------------------------------------
+function showApplyResultUI(success, message, backupPath, filePath) {
+    const panel = document.getElementById('applyResult');
+    const icon = document.getElementById('applyResultIcon');
+    const title = document.getElementById('applyResultTitle');
+    const msg = document.getElementById('applyResultMessage');
+    const backupInfo = document.getElementById('applyBackupInfo');
+    const rollbackBtn = document.getElementById('btnRollback');
+
+    panel.style.display = 'flex';
+    panel.className = 'apply-result ' + (success ? 'result-success' : 'result-error');
+    icon.innerHTML = success ? '&#9989;' : '&#10060;';
+    title.textContent = success ? 'Duzeltme Uygulandi' : 'Islem Basarisiz';
+    msg.textContent = message;
+
+    if (backupPath) {
+        backupInfo.style.display = 'block';
+        backupInfo.textContent = 'Yedek: ' + backupPath;
+        rollbackBtn.style.display = 'inline-flex';
+    } else if (!success) {
+        backupInfo.style.display = 'none';
+        rollbackBtn.style.display = 'inline-flex';
+    } else {
+        backupInfo.style.display = 'none';
+        rollbackBtn.style.display = 'none';
+    }
+
+    showToast(success ? 'Dosya guncellendi' : 'Islem basarisiz', success ? 'success' : 'error');
+}
+
+function hideApplyResult() {
+    document.getElementById('applyResult').style.display = 'none';
+}
+
+
+// -- Render Diff View ----------------------------------------
+function renderDiff(originalCode, fixedCode, errorLine) {
+    const origLines = originalCode.split('\n');
+    const fixedLines = fixedCode.split('\n');
+    const maxLines = Math.max(origLines.length, fixedLines.length);
+    let origHTML = '', fixedHTML = '';
+
+    for (let i = 0; i < maxLines; i++) {
+        const ln = i + 1;
+        const oL = origLines[i] || '';
+        const fL = fixedLines[i] || '';
+        const ch = ln === errorLine;
+        origHTML  += `<div class="code-line${ch?' removed':''}"><span class="line-num">${ln}</span><span class="line-content">${escapeHtml(oL)}</span></div>`;
+        fixedHTML += `<div class="code-line${ch?' added':''}"><span class="line-num">${ln}</span><span class="line-content">${escapeHtml(fL)}</span></div>`;
+    }
+    document.getElementById('originalCode').innerHTML = origHTML;
+    document.getElementById('fixedCode').innerHTML = fixedHTML;
+}
+
+
+// -- Copy to Clipboard ---------------------------------------
+async function copyFixedCode() {
+    if (!lastFixData) return;
+    
+    // Hem normal analyze hemdere restructure icin calisir
+    const textToCopy = lastFixData.restructured_code || lastFixData.fixed_code;
+    
+    if (!textToCopy) return;
+
+    try {
+        await navigator.clipboard.writeText(textToCopy);
+        const btn = document.getElementById('copyBtn');
+        const originalText = btn.innerHTML;
+        btn.innerHTML = '&#10004; Kopyalandi';
+        showToast('Kod panoya kopyalandi', 'success');
+        setTimeout(() => { btn.innerHTML = originalText; }, 2000);
+    } catch (err) {
+        showToast('Kopyalama basarisiz: ' + err.message, 'error');
+    }
+}
+
+
+// -- Helpers ------------------------------------------------
+function escapeHtml(t) { const d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+
+function showToast(message, type) {
+    const toast = document.getElementById('toast');
+    toast.textContent = message;
+    toast.className = 'toast ' + type + ' visible';
+    setTimeout(() => toast.classList.remove('visible'), 3500);
+}
+</script>
+
+</body>
+</html>
